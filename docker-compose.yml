@@ -9,23 +9,22 @@ services:
     networks:
       - lab2_net
 
-  # Auth Service (ЛР2): регистрация и выдача JWT токенов
+  # Auth Service (ЛР2, ЛР7): регистрация и выдача JWT токенов
   auth:
     build: ./auth_service
     container_name: auth
-    ports:
-      - "8001:8000"
+    # ВАЖНО: Убрали проброс портов наружу (8001:8000), 
+    # чтобы к нему нельзя было обратиться напрямую, минуя Gateway!
     environment:
       - SECRET_KEY=my_super_secret_lab_key
     networks:
       - lab2_net
 
-  # Catalog Service (ЛР2): первый экземпляр каталога товаров
+  # Catalog Service (ЛР2, ЛР7): первый экземпляр каталога товаров
   catalog-1:
     build: ./catalog_service
     container_name: catalog-1
-    ports:
-      - "8002:8000"
+    # ВАЖНО: Убрали ports: "8002:8000"
     environment:
       - INSTANCE_NAME=catalog-1
       - PORT=8000
@@ -57,6 +56,22 @@ services:
     networks:
       - lab2_net
 
+  # ==========================================
+  # НОВОЕ ДЛЯ ЛР7: API GATEWAY
+  # ==========================================
+  api-gateway:
+    build: ./api_gateway
+    container_name: api-gateway
+    ports:
+      - "8082:8000" # Выделили ему отдельный порт 8082
+    depends_on:
+      - auth
+      - catalog-1
+      - order-service
+    networks:
+      - lab2_net
+  # ==========================================
+
   # GraphQL Gateway (ЛР3): шлюз для агрегации данных
   graphql-gateway:
     build: ./graphql_gateway
@@ -82,7 +97,7 @@ services:
       - lab2_net
 
   # ==========================================
-  # НОВОЕ ДЛЯ ЛР6: KAFKA
+  # KAFKA (ЛР6)
   # ==========================================
   zookeeper:
     image: confluentinc/cp-zookeeper:7.4.0
@@ -112,7 +127,7 @@ services:
     image: provectuslabs/kafka-ui:latest
     container_name: kafka-ui
     ports:
-      - "8081:8080" # Снаружи будет доступно на localhost:8081 (8080 занят Nginx)
+      - "8081:8080" 
     environment:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
@@ -120,23 +135,21 @@ services:
       - kafka
     networks:
       - lab2_net
-  # ==========================================
 
-  # Order Service (ЛР4, ЛР5, ЛР6): теперь работает с Kafka
+  # Order Service (ЛР4, ЛР5, ЛР6, ЛР7)
   order-service:
     build: 
       context: . 
       dockerfile: order_service/Dockerfile
     container_name: order-service
     restart: on-failure
-    ports:
-      - "8004:8000" # Внутри контейнера приложение должно слушать 8000!
+    # ВАЖНО: Убрали проброс портов (8004:8000), теперь он доступен только через api-gateway
     environment:
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092 # Передаем адрес Kafka
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       - rabbitmq
       - payment-service
-      - kafka # Ждем запуска Kafka
+      - kafka 
     networks:
       - lab2_net
 
@@ -154,7 +167,7 @@ services:
     networks:
       - lab2_net
 
-  # Notification Service (ЛР4): без изменений
+  # Notification Service (ЛР4)
   notification-service:
     build: ./notification_service
     container_name: notification-service
@@ -164,15 +177,13 @@ services:
     networks:
       - lab2_net
 
-  # ==========================================
-  # НОВОЕ ДЛЯ ЛР6: СЕРВИС АНАЛИТИКИ
-  # ==========================================
+  # Сервис аналитики (ЛР6)
   analytics-service:
     build: ./analytics_service
     container_name: analytics-service
     restart: on-failure
     ports:
-      - "8005:8000" # Внутри приложение на 8000, снаружи на 8005
+      - "8005:8000"
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
@@ -180,6 +191,7 @@ services:
     networks:
       - lab2_net
 
+# Общая сеть
 networks:
   lab2_net:
     driver: bridge

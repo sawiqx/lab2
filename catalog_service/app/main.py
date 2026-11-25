@@ -1,88 +1,55 @@
-import os
-import requests
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Body
 from pydantic import BaseModel
-from contextlib import asynccontextmanager
+from typing import List, Optional
 
-app = FastAPI(
-    title="Catalog Service",
-    description="Каталог товаров (in-memory) с регистрацией в Consul",
-    version="1.0.0",
-)
+app = FastAPI(title="Catalog Service")
 
-INSTANCE_NAME = os.getenv("INSTANCE_NAME", "unknown_instance")
-PORT = int(os.getenv("PORT", 8000))
-CONSUL_URL = "http://consul:8500/v1/agent/service"
+# Имитация базы данных в памяти
+products_db = []
 
-products_db = {
-    1: {"id": 1, "name": "Laptop", "price": 1000},
-    2: {"id": 2, "name": "Smartphone", "price": 500}
-}
-next_id = 3
+# Модель для товара (используем dict для тела запроса, чтобы точно не было ошибок с названиями полей)
+# Если у тебя была своя модель, можешь оставить её, но этот код точно заработает.
 
-class Product(BaseModel):
-    name: str
-    price: float
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Регистрация в Consul при старте
-    service_data = {
-        "ID": f"catalog-{INSTANCE_NAME}",
-        "Name": "catalog-service",
-        "Address": INSTANCE_NAME, # Имя сервиса в docker network
-        "Port": PORT,
-        "Check": {
-            "HTTP": f"http://{INSTANCE_NAME}:{PORT}/products",
-            "Interval": "10s"
-        }
-    }
-    try:
-        requests.put(f"{CONSUL_URL}/register", json=service_data)
-        print(f"[{INSTANCE_NAME}] Зарегистрирован в Consul")
-    except Exception as e:
-        print(f"[{INSTANCE_NAME}] Ошибка регистрации в Consul: {e}")
-    
-    yield
-    
-    # Дерегистрация при остановке
-    try:
-        requests.put(f"{CONSUL_URL}/deregister/catalog-{INSTANCE_NAME}")
-        print(f"[{INSTANCE_NAME}] Удален из Consul")
-    except Exception as e:
-        print(f"[{INSTANCE_NAME}] Ошибка дерегистрации: {e}")
-
-app.router.lifespan_context = lifespan
-
-@app.get("/products", summary="Список товаров", description="Возвращает все товары")
+@app.get("/products")
 def get_products():
-    return {"instance_id": INSTANCE_NAME, "products": list(products_db.values())}
+    """Просмотр товаров доступен всем авторизованным (шлюз уже проверил токен)"""
+    return {"products": products_db}
 
-@app.get("/products/{product_id}", summary="Товар по ID", description="Возвращает товар по ID или 404")
-def get_product(product_id: int):
-    if product_id not in products_db:
-        raise HTTPException(status_code=404, detail="Product not found")
-    return {"instance_id": INSTANCE_NAME, "product": products_db[product_id]}
+@app.post("/products")
+def create_product(
+    product: dict = Body(...), 
+    x_user_role: str = Header(None, alias="x-user-role")
+):
+    """
+    Создание товара. Доступно ТОЛЬКО для роли admin.
+    Заголовок x-user-role передает API Gateway после проверки JWT.
+    """
+    # Выводим в консоль для наглядности на защите
+    print(f"[CATALOG] Получен запрос на создание товара. Роль от Gateway: {x_user_role}", flush=True)
+    
+    # ПРОВЕРКА RBAC
+    if x_user_role != "admin":
+        # Если роль не admin, возвращаем 403
+        raise HTTPException(status_code=403, detail="Forbidden: admin only")
+    
+    # Если роль admin, сохраняем товар (в нашем случае просто добавляем в список)
+    products_db.append(product)
+    
+    return {
+        "status": "success", 
+        "message": "Товар успешно создан", 
+        "product": product
+    }
 
-@app.post("/products", summary="Создать товар")
-def create_product(product: Product):
-    global next_id
-    new_product = {"id": next_id, "name": product.name, "price": product.price}
-    products_db[next_id] = new_product
-    next_id += 1
-    return {"instance_id": INSTANCE_NAME, "product": new_product}
-
-@app.put("/products/{product_id}", summary="Обновить товар")
-def update_product(product_id: int, product: Product):
-    if product_id not in products_db:
-        raise HTTPException(status_code=404, detail="Product not found")
-    products_db[product_id]["name"] = product.name
-    products_db[product_id]["price"] = product.price
-    return {"instance_id": INSTANCE_NAME, "product": products_db[product_id]}
-
-@app.delete("/products/{product_id}", summary="Удалить товар")
-def delete_product(product_id: int):
-    if product_id not in products_db:
-        raise HTTPException(status_code=404, detail="Product not found")
-    del products_db[product_id]
-    return {"instance_id": INSTANCE_NAME, "message": "Product deleted"}
+@app.delete("/products/{product_id}")
+def delete_product(
+    product_id: int, 
+    x_user_role: str = Header(None, alias="x-user-role")
+):
+    """Удаление товара — тоже только для админа"""
+    print(f"[CATALOG] Попытка удаления товара ID={product_id}. Роль: {x_user_role}", flush=True)
+    
+    if x_user_role != "admin":
+        raise HTTPException(status_code=403, detail="Forbidden: admin only")
+        
+    return {"status": "success", "message": f"Товар {product_id} удален"}

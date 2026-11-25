@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import List
+from fastapi import Header, HTTPException
 
 # Импорты из наших новых файлов (Event Sourcing + CQRS)
 from event_store import event_store
@@ -172,3 +173,9 @@ async def get_order_events(order_id: str):
             "version": state.version
         },
     }
+
+@app.post("/orders")
+async def create_order(req: OrderCreate, x_user_role: str = Header(None, alias="x-user-role")):
+    if x_user_role not in ["user", "admin"]:
+        raise HTTPException(status_code=403, detail="Forbidden: authorized users only")
+    # ... остальная логика (Event Sourcing из ЛР6) ...

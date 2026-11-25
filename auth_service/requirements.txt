@@ -3,3 +3,5 @@ uvicorn
 pyjwt
 passlib
 bcrypt==3.2.2
+passlib[bcrypt]
+PyJWT

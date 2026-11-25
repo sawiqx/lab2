@@ -1,66 +1,57 @@
-import os
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, HTTPException, Depends
 from pydantic import BaseModel
 from passlib.context import CryptContext
 import jwt
-from datetime import datetime, timedelta
+import datetime
+import uuid
 
-app = FastAPI(
-    title="Auth Service",
-    description="Регистрация и аутентификация пользователей с JWT",
-    version="1.0.0",
-)
+app = FastAPI(title="Auth Service")
+SECRET_KEY = "super_secret_key_for_lab7" # В реальности — только из .env!
 
-SECRET_KEY = os.getenv("SECRET_KEY", "super_secret_lab_key")
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
-
+# Настройка хеширования паролей
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# Имитация БД (in-memory)
 users_db = {}
 
 class UserRegister(BaseModel):
-    username: str
+    email: str
     password: str
+    role: str = "user"
 
 class UserLogin(BaseModel):
-    username: str
+    email: str
     password: str
 
-def create_access_token(data: dict):
-    to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-
-@app.post("/register", summary="Регистрация", description="Принимает username и password")
+@app.post("/auth/register")
 def register(user: UserRegister):
-    if user.username in users_db:
-        raise HTTPException(status_code=400, detail="Username already registered")
-    hashed_password = pwd_context.hash(user.password)
-    users_db[user.username] = {"username": user.username, "password": hashed_password}
+    if user.email in users_db:
+        raise HTTPException(status_code=400, detail="User already exists")
+    
+    # ХЕШИРУЕМ ПАРОЛЬ (Требование методички!)
+    hashed_pw = pwd_context.hash(user.password)
+    
+    users_db[user.email] = {
+        "id": str(uuid.uuid4()),
+        "email": user.email,
+        "password": hashed_pw,
+        "role": user.role
+    }
     return {"message": "User registered successfully"}
 
-@app.post("/login", summary="Вход", description="Возвращает JWT токен")
+@app.post("/auth/login")
 def login(user: UserLogin):
-    db_user = users_db.get(user.username)
+    db_user = users_db.get(user.email)
+    # Проверяем пароль
     if not db_user or not pwd_context.verify(user.password, db_user["password"]):
-        raise HTTPException(status_code=401, detail="Incorrect username or password")
-    token = create_access_token(data={"sub": user.username})
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    # Генерация JWT (claims: sub, role, exp)
+    payload = {
+        "sub": db_user["id"],
+        "role": db_user["role"],
+        "exp": datetime.datetime.utcnow() + datetime.timedelta(hours=1) # Живет 1 час
+    }
+    token = jwt.encode(payload, SECRET_KEY, algorithm="HS256")
+    
     return {"access_token": token, "token_type": "bearer"}
-
-def get_current_user(authorization: str = Header(None)):
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
-    token = authorization.split(" ")[1]
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        username: str = payload.get("sub")
-        if username is None:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        return username
-    except jwt.PyJWTError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-
-@app.get("/me", summary="Профиль", description="Защищенный эндпоинт")
-def me(username: str = Depends(get_current_user)):
-    return {"username": username, "message": "This is a protected endpoint"}
