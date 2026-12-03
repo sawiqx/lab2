@@ -9,29 +9,25 @@ services:
     networks:
       - lab2_net
 
-  # Auth Service (ЛР2, ЛР7): регистрация и выдача JWT токенов
+  # Auth Service (ЛР2, ЛР7)
   auth:
     build: ./auth_service
     container_name: auth
-    # ВАЖНО: Убрали проброс портов наружу (8001:8000), 
-    # чтобы к нему нельзя было обратиться напрямую, минуя Gateway!
     environment:
       - SECRET_KEY=my_super_secret_lab_key
     networks:
       - lab2_net
 
-  # Catalog Service (ЛР2, ЛР7): первый экземпляр каталога товаров
+  # Catalog Service (ЛР2, ЛР7)
   catalog-1:
     build: ./catalog_service
     container_name: catalog-1
-    # ВАЖНО: Убрали ports: "8002:8000"
     environment:
       - INSTANCE_NAME=catalog-1
       - PORT=8000
     networks:
       - lab2_net
 
-  # Catalog Service (ЛР2): второй экземпляр для балансировки нагрузки
   catalog-2:
     build: ./catalog_service
     container_name: catalog-2
@@ -41,7 +37,7 @@ services:
     networks:
       - lab2_net
 
-  # Nginx (ЛР2): обратный прокси и балансировщик
+  # Nginx (ЛР2)
   nginx:
     image: nginx:alpine
     container_name: nginx
@@ -56,23 +52,20 @@ services:
     networks:
       - lab2_net
 
-  # ==========================================
-  # НОВОЕ ДЛЯ ЛР7: API GATEWAY
-  # ==========================================
+  # API Gateway (ЛР7)
   api-gateway:
     build: ./api_gateway
     container_name: api-gateway
     ports:
-      - "8082:8000" # Выделили ему отдельный порт 8082
+      - "8082:8000"
     depends_on:
       - auth
       - catalog-1
       - order-service
     networks:
       - lab2_net
-  # ==========================================
 
-  # GraphQL Gateway (ЛР3): шлюз для агрегации данных
+  # GraphQL Gateway (ЛР3)
   graphql-gateway:
     build: ./graphql_gateway
     container_name: graphql-gateway
@@ -83,7 +76,7 @@ services:
     networks:
       - lab2_net
 
-  # RabbitMQ (ЛР4): брокер сообщений
+  # RabbitMQ (ЛР4)
   rabbitmq:
     image: rabbitmq:3-management
     container_name: rabbitmq
@@ -96,9 +89,7 @@ services:
     networks:
       - lab2_net
 
-  # ==========================================
-  # KAFKA (ЛР6)
-  # ==========================================
+  # Kafka (ЛР6)
   zookeeper:
     image: confluentinc/cp-zookeeper:7.4.0
     container_name: zookeeper
@@ -143,7 +134,6 @@ services:
       dockerfile: order_service/Dockerfile
     container_name: order-service
     restart: on-failure
-    # ВАЖНО: Убрали проброс портов (8004:8000), теперь он доступен только через api-gateway
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
@@ -153,7 +143,7 @@ services:
     networks:
       - lab2_net
 
-  # Payment Service (ЛР4 и ЛР5): без изменений
+  # Payment Service (ЛР4, ЛР5)
   payment-service:
     build: 
       context: . 
@@ -177,7 +167,7 @@ services:
     networks:
       - lab2_net
 
-  # Сервис аналитики (ЛР6)
+  # Analytics Service (ЛР6)
   analytics-service:
     build: ./analytics_service
     container_name: analytics-service
@@ -191,7 +181,62 @@ services:
     networks:
       - lab2_net
 
-# Общая сеть
+  # ==========================================
+  # НОВОЕ ДЛЯ ЛР8: OBSERVABILITY
+  # ==========================================
+  
+  loki:
+    image: grafana/loki:2.9.0
+    container_name: loki
+    ports:
+      - "3100:3100"
+    networks:
+      - lab2_net
+
+  promtail:
+    image: grafana/promtail:2.9.0
+    container_name: promtail
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock  # <-- ДОБАВИТЬ ЭТУ СТРОКУ
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./promtail-config.yml:/etc/promtail/config.yml
+    networks:
+      - lab2_net
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.50
+    container_name: jaeger
+    ports:
+      - "16686:16686" # UI
+      - "4318:4318"   # OTLP HTTP
+    networks:
+      - lab2_net
+
+  prometheus:
+    image: prom/prometheus:v2.47.0
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    networks:
+      - lab2_net
+
+  grafana:
+    image: grafana/grafana:10.1.0
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+      - loki
+      - jaeger
+    networks:
+      - lab2_net
+
+# Общая сеть (ДОЛЖНА БЫТЬ ТОЛЬКО В САМОМ КОНЦЕ)
 networks:
   lab2_net:
     driver: bridge

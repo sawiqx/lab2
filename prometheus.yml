@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 5s # Опрашивать сервисы каждые 5 секунд (для теста)
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Добавляем наши сервисы (внутренние порты Docker-сети)
+  - job_name: 'order-service'
+    static_configs:
+      - targets: ['order-service:8000']
+
+  - job_name: 'api-gateway'
+    static_configs:
+      - targets: ['api-gateway:8000']
