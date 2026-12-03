@@ -60,7 +60,7 @@ async def proxy_orders(request: Request, path: str, body: dict = None):
     return await forward_request(request, ORDER_SERVICE, path)
 
 @app.post("/auth/login")
-@limiter.limit("5/15minutes")
+#@limiter.limit("5/15minutes")
 async def proxy_login(request: Request, body: dict):
     return await forward_request(request, AUTH_SERVICE, "auth/login")
 
